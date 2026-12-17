@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chernobyl Text Game</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, sans-serif;
+      background: #f4f4f4;
+      color: #202020;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 32px 16px;
+      display: grid;
+      place-items: start center;
+    }
+
+    main {
+      width: min(100%, 760px);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+    }
+
+    p {
+      line-height: 1.5;
+    }
+
+    button {
+      padding: 11px 18px;
+      border: 0;
+      border-radius: 6px;
+      background: #263d32;
+      color: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #477c5f;
+      outline-offset: 3px;
+    }
+
+    #output {
+      min-height: 240px;
+      max-height: 65vh;
+      overflow: auto;
+      margin: 20px 0;
+      padding: 18px;
+      border-radius: 8px;
+      background: #151a17;
+      color: #e7f2e9;
+      font: 15px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    a {
+      color: #1c6240;
+    }
+
+    #status {
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Chernobyl</h1>
+    <p>Start the original text-based game. When the game asks for an answer, type it in the prompt box and press OK.</p>
+    <button id="start" type="button">Start game</button>
+    <p id="status" aria-live="polite">Ready to start.</p>
+    <pre id="output" aria-live="polite"></pre>
+    <div class="links">
+      <a href="https://github.com/winstanmalhiot-lgtm/Winstan-Malhiot-s-Portfolio/blob/main/Chernobyl%202.py">View the original Python code</a>
+      <a href="https://winstanmalhiot-lgtm.github.io/Winstan-Malhiot-s-Portfolio/">Back to Snake</a>
+    </div>
+  </main>
+
+  <script type="module">
+    const startButton = document.querySelector("#start");
+    const status = document.querySelector("#status");
+    const output = document.querySelector("#output");
+
+    function appendOutput(text) {
+      output.textContent += `${text}\n`;
+      output.scrollTop = output.scrollHeight;
+    }
+
+    startButton.addEventListener("click", async () => {
+      startButton.disabled = true;
+      output.textContent = "";
+      status.textContent = "Loading Python runtime…";
+
+      try {
+        const pyodideScript = document.createElement("script");
+        pyodideScript.src = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js";
+        document.head.append(pyodideScript);
+        await new Promise((resolve, reject) => {
+          pyodideScript.addEventListener("load", resolve, { once: true });
+          pyodideScript.addEventListener("error", reject, { once: true });
+        });
+
+        status.textContent = "Loading your game…";
+        const pyodide = await loadPyodide();
+        pyodide.setStdout({ batched: appendOutput });
+        pyodide.globals.set("browser_input", (promptText) => {
+          const answer = window.prompt(String(promptText));
+          return answer === null ? "" : answer;
+        });
+        pyodide.runPython("import builtins\nbuiltins.input = browser_input");
+
+        const response = await fetch("./Chernobyl%202.py");
+        if (!response.ok) {
+          throw new Error(`Could not load Chernobyl 2.py (HTTP ${response.status}).`);
+        }
+        const gameCode = await response.text();
+        status.textContent = "Game running. Answer each prompt to continue.";
+        await pyodide.runPythonAsync(gameCode);
+        status.textContent = "Game finished.";
+      } catch (error) {
+        status.textContent = "The game could not run.";
+        appendOutput(`Error: ${error.message}`);
+        startButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
