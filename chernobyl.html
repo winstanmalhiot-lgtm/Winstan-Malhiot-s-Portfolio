@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chernobyl Text Game</title>
+  <title>Chernobyl</title>
   <style>
     :root {
       color-scheme: light;
@@ -53,7 +53,8 @@
     }
 
     button:focus-visible,
-    a:focus-visible {
+    a:focus-visible,
+    input:focus-visible {
       outline: 3px solid #477c5f;
       outline-offset: 3px;
     }
@@ -70,6 +71,25 @@
       font: 15px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
+    }
+
+    #input-form {
+      display: flex;
+      gap: 8px;
+      margin: 16px 0;
+    }
+
+    #input-form[hidden] {
+      display: none;
+    }
+
+    #player-input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid #888;
+      border-radius: 6px;
+      font: inherit;
     }
 
     .links {
@@ -90,10 +110,14 @@
 <body>
   <main>
     <h1>Chernobyl</h1>
-    <p>Start the original text-based game. When the game asks for an answer, type it in the prompt box and press OK. The prompt includes the story so far.</p>
+    <p>Start the original text-based game. Read the story here, then type each answer in the box below.</p>
     <button id="start" type="button">Start game</button>
     <p id="status" aria-live="polite">Ready to start.</p>
     <pre id="output" aria-live="polite"></pre>
+    <form id="input-form" hidden>
+      <input id="player-input" autocomplete="off" aria-label="Your answer" required>
+      <button type="submit">Submit</button>
+    </form>
     <div class="links">
       <a href="https://github.com/winstanmalhiot-lgtm/Winstan-Malhiot-s-Portfolio/blob/main/Chernobyl%202.py">View the original Python code</a>
       <a href="https://winstanmalhiot-lgtm.github.io/Winstan-Malhiot-s-Portfolio/">Back to Snake</a>
@@ -104,13 +128,45 @@
     const startButton = document.querySelector("#start");
     const status = document.querySelector("#status");
     const output = document.querySelector("#output");
+    const inputForm = document.querySelector("#input-form");
+    const playerInput = document.querySelector("#player-input");
+    let inputResolver;
+    let gameStarted = false;
 
     function appendOutput(text) {
       output.textContent += `${text}\n`;
       output.scrollTop = output.scrollHeight;
     }
 
+    function browserInput(promptText) {
+      appendOutput(promptText);
+      inputForm.hidden = false;
+      playerInput.value = "";
+      playerInput.focus();
+      status.textContent = "Your turn — type an answer and press Enter or Submit.";
+      return new Promise((resolve) => {
+        inputResolver = resolve;
+      });
+    }
+
+    inputForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!inputResolver) return;
+
+      const answer = playerInput.value;
+      appendOutput(`> ${answer}`);
+      inputForm.hidden = true;
+      inputResolver(answer);
+      inputResolver = undefined;
+    });
+
     startButton.addEventListener("click", async () => {
+      if (gameStarted) {
+        window.location.reload();
+        return;
+      }
+
+      gameStarted = true;
       startButton.disabled = true;
       output.textContent = "";
       status.textContent = "Loading Python runtime…";
@@ -127,21 +183,59 @@
         status.textContent = "Loading your game…";
         const pyodide = await loadPyodide();
         pyodide.setStdout({ batched: appendOutput });
-        pyodide.globals.set("browser_input", (promptText) => {
-          const transcript = output.textContent;
-          const answer = window.prompt(`${transcript}\n${String(promptText)}`);
-          return answer === null ? "" : answer;
-        });
-        pyodide.runPython("import builtins\nbuiltins.input = browser_input");
+        pyodide.globals.set("browser_input", browserInput);
 
         const response = await fetch("./Chernobyl%202.py");
         if (!response.ok) {
           throw new Error(`Could not load Chernobyl 2.py (HTTP ${response.status}).`);
         }
         const gameCode = await response.text();
-        status.textContent = "Game running. Answer each prompt to continue.";
-        await pyodide.runPythonAsync(gameCode);
+        status.textContent = "Game running.";
+        await pyodide.runPythonAsync(`
+import ast
+
+class AsyncGame(ast.NodeTransformer):
+    def __init__(self, function_names):
+        self.function_names = function_names
+
+    def visit_FunctionDef(self, node):
+        self.generic_visit(node)
+        async_node = ast.AsyncFunctionDef(
+            name=node.name,
+            args=node.args,
+            body=node.body,
+            decorator_list=node.decorator_list,
+            returns=node.returns,
+            type_comment=node.type_comment,
+            type_params=getattr(node, "type_params", [])
+        )
+        return ast.copy_location(async_node, node)
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id == "input":
+            node.func = ast.Name(id="browser_input", ctx=ast.Load())
+            return ast.copy_location(ast.Await(value=node), node)
+        if isinstance(node.func, ast.Name) and node.func.id in self.function_names:
+            return ast.copy_location(ast.Await(value=node), node)
+        return node
+
+async def run_original_game(source):
+    tree = ast.parse(source)
+    function_names = {
+        node.name for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    tree = AsyncGame(function_names).visit(tree)
+    ast.fix_missing_locations(tree)
+    code = compile(tree, "Chernobyl 2.py", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+    await eval(code, globals())
+
+await run_original_game(${""})
+        `.replace('await run_original_game()', `await run_original_game(${JSON.stringify(gameCode)})`));
         status.textContent = "Game finished.";
+        startButton.textContent = "Play again";
+        startButton.disabled = false;
       } catch (error) {
         status.textContent = "The game could not run.";
         appendOutput(`Error: ${error.message}`);
