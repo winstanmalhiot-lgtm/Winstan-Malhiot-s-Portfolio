@@ -190,6 +190,7 @@
           throw new Error(`Could not load Chernobyl 2.py (HTTP ${response.status}).`);
         }
         const gameCode = await response.text();
+        pyodide.globals.set("game_source", gameCode);
         status.textContent = "Game running.";
         await pyodide.runPythonAsync(`
 import ast
@@ -231,8 +232,8 @@ async def run_original_game(source):
     code = compile(tree, "Chernobyl 2.py", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
     await eval(code, globals())
 
-await run_original_game(${""})
-        `.replace('await run_original_game()', `await run_original_game(${JSON.stringify(gameCode)})`));
+await run_original_game(game_source)
+        `);
         status.textContent = "Game finished.";
         startButton.textContent = "Play again";
         startButton.disabled = false;
