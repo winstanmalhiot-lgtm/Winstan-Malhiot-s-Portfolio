@@ -6,10 +6,9 @@
   <title>Chernobyl</title>
   <style>
     :root {
-      color-scheme: light;
       font-family: Arial, sans-serif;
-      background: #f4f4f4;
       color: #202020;
+      background: #f4f4f4;
     }
 
     * {
@@ -29,11 +28,7 @@
     }
 
     h1 {
-      margin: 0 0 8px;
-    }
-
-    p {
-      line-height: 1.5;
+      margin: 0 0 16px;
     }
 
     button {
@@ -53,7 +48,6 @@
     }
 
     button:focus-visible,
-    a:focus-visible,
     input:focus-visible {
       outline: 3px solid #477c5f;
       outline-offset: 3px;
@@ -92,16 +86,6 @@
       font: inherit;
     }
 
-    .links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-
-    a {
-      color: #1c6240;
-    }
-
     #status {
       color: #555;
     }
@@ -110,18 +94,13 @@
 <body>
   <main>
     <h1>Chernobyl</h1>
-    <p>Start the original text-based game. Read the story here, then type each answer in the box below.</p>
     <button id="start" type="button">Start game</button>
-    <p id="status" aria-live="polite">Ready to start.</p>
+    <p id="status" aria-live="polite">Ready.</p>
     <pre id="output" aria-live="polite"></pre>
     <form id="input-form" hidden>
       <input id="player-input" autocomplete="off" aria-label="Your answer" required>
       <button type="submit">Submit</button>
     </form>
-    <div class="links">
-      <a href="https://github.com/winstanmalhiot-lgtm/Winstan-Malhiot-s-Portfolio/blob/main/Chernobyl%202.py">View the original Python code</a>
-      <a href="https://winstanmalhiot-lgtm.github.io/Winstan-Malhiot-s-Portfolio/">Back to Snake</a>
-    </div>
   </main>
 
   <script type="module">
@@ -143,7 +122,7 @@
       inputForm.hidden = false;
       playerInput.value = "";
       playerInput.focus();
-      status.textContent = "Your turn — type an answer and press Enter or Submit.";
+      status.textContent = "Type your answer below and press Enter.";
       return new Promise((resolve) => {
         inputResolver = resolve;
       });
@@ -169,7 +148,7 @@
       gameStarted = true;
       startButton.disabled = true;
       output.textContent = "";
-      status.textContent = "Loading Python runtime…";
+      status.textContent = "Loading Python…";
 
       try {
         const pyodideScript = document.createElement("script");
@@ -180,22 +159,21 @@
           pyodideScript.addEventListener("error", reject, { once: true });
         });
 
-        status.textContent = "Loading your game…";
         const pyodide = await loadPyodide();
-        pyodide.setStdout({ batched: appendOutput });
         pyodide.globals.set("browser_input", browserInput);
+        pyodide.globals.set("append_to_page", appendOutput);
 
-        const response = await fetch("./Chernobyl%202.py");
+        const response = await fetch("./Chernobyl%202.py?v=97cc045f");
         if (!response.ok) {
           throw new Error(`Could not load Chernobyl 2.py (HTTP ${response.status}).`);
         }
-        const gameCode = await response.text();
-        pyodide.globals.set("game_source", gameCode);
+        pyodide.globals.set("game_source", await response.text());
         status.textContent = "Game running.";
+
         await pyodide.runPythonAsync(`
 import ast
 
-class AsyncGame(ast.NodeTransformer):
+class BrowserGame(ast.NodeTransformer):
     def __init__(self, function_names):
         self.function_names = function_names
 
@@ -217,9 +195,15 @@ class AsyncGame(ast.NodeTransformer):
         if isinstance(node.func, ast.Name) and node.func.id == "input":
             node.func = ast.Name(id="browser_input", ctx=ast.Load())
             return ast.copy_location(ast.Await(value=node), node)
+        if isinstance(node.func, ast.Name) and node.func.id == "print":
+            node.func = ast.Name(id="browser_print", ctx=ast.Load())
+            return node
         if isinstance(node.func, ast.Name) and node.func.id in self.function_names:
             return ast.copy_location(ast.Await(value=node), node)
         return node
+
+def browser_print(*values):
+    append_to_page(" ".join(str(value) for value in values))
 
 async def run_original_game(source):
     tree = ast.parse(source)
@@ -227,7 +211,7 @@ async def run_original_game(source):
         node.name for node in ast.walk(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
-    tree = AsyncGame(function_names).visit(tree)
+    tree = BrowserGame(function_names).visit(tree)
     ast.fix_missing_locations(tree)
     code = compile(tree, "Chernobyl 2.py", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
     await eval(code, globals())
