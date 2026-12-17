@@ -90,7 +90,7 @@
 <body>
   <main>
     <h1>Chernobyl</h1>
-    <p>Start the original text-based game. When the game asks for an answer, type it in the prompt box and press OK.</p>
+    <p>Start the original text-based game. When the game asks for an answer, type it in the prompt box and press OK. The prompt includes the story so far.</p>
     <button id="start" type="button">Start game</button>
     <p id="status" aria-live="polite">Ready to start.</p>
     <pre id="output" aria-live="polite"></pre>
@@ -128,7 +128,8 @@
         const pyodide = await loadPyodide();
         pyodide.setStdout({ batched: appendOutput });
         pyodide.globals.set("browser_input", (promptText) => {
-          const answer = window.prompt(String(promptText));
+          const transcript = output.textContent;
+          const answer = window.prompt(`${transcript}\n${String(promptText)}`);
           return answer === null ? "" : answer;
         });
         pyodide.runPython("import builtins\nbuiltins.input = browser_input");
