@@ -1,4 +1,4 @@
-iimport turtle
+import turtle
 import random
 
 # declares initial length
